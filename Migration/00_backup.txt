@@ -1,0 +1,16 @@
+chouette@nixos:~/NixOS-nixos/Migration$ ./00_backup.sh 
+[sudo] chouette のパスワード:
+tar: var/lib/incus/unix.socket.user: ソケットは無視します
+tar: var/lib/incus/unix.socket: ソケットは無視します
+tar: var/lib/libvirt/qemu/domain-4-ninfect/monitor.sock: ソケットは無視します
+tar: var/lib/libvirt/qemu/domain-1-Mint223/monitor.sock: ソケットは無視します
+tar: var/lib/libvirt/qemu/domain-3-nbsd110/monitor.sock: ソケットは無視します
+tar: var/lib/libvirt/qemu/domain-9-fbsd151/monitor.sock: ソケットは無視します
+tar: var/lib/libvirt/qemu/domain-14-obsd80/monitor.sock: ソケットは無視します
+合計 8.2G
+-rw-r--r-- 1 root     root      20K 11月 29 23:39 etc.tar.gz
+-rw-r--r-- 1 chouette chouette 8.2G 11月 29 23:47 home-dotfiles.tar.gz
+-rw-r--r-- 1 root     root     1.1M 11月 29 23:39 var-lib-incus-db.tar.gz
+-rw-r--r-- 1 root     root      66K 11月 29 23:39 var-lib-libvirt.tar.gz
+chouette@nixos:~/NixOS-nixos/Migration$ 
+
