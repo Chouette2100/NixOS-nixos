@@ -7,6 +7,32 @@
 - 危険度: **高（dd は書き込み先を間違えると一発で破壊する）**
 - この文書は `plan-001.md` を置き換える。plan-001 の `nvme1n1` / `btrfs send` 手順は使用しない。
 
+> **実行状況（2026-12-01）: この手順は実行済み。再実行しないこと。**
+>
+> 実行後の実機では `nvme0n1` と `nvme1n1` が入れ替わり、
+> ルートは `/dev/nvme1n1p2`（UUID `7c955391-a52d-497f-8535-30248abe8eff`）、
+> `/boot` は `/dev/sda1`、`/mnt/m223` は `/dev/nvme0n1p2` になった。
+> `DST` の by-id（Samsung 980 PRO の part2）は現在のルートを指すため、
+> **この手順を再実行するとルートを dd で上書きする。**
+> デバイス名は必ず `lsblk` で確認し、UUID / by-id を使うこと。
+
+実行後の現在の対応（2026-12-01 確認）:
+
+| デバイス | 内容 |
+|---|---|
+| `/dev/nvme1n1p1` | 487M vfat（未使用の ESP、UUID `97C7-BDDE`） |
+| `/dev/nvme1n1p2` | **現在のルート** 429.6G btrfs（UUID `7c955391-a52d-497f-8535-30248abe8eff`） |
+| `/dev/nvme1n1p3` | 980Pro3 500G ext4（UUID `0c01aa2a-...`） |
+| `/dev/nvme0n1p1` | 512M vfat（Ubuntu 側の ESP、UUID `9328-782E`） |
+| `/dev/nvme0n1p2` | **m223** 107.3G btrfs（UUID `2af9c009-...`） |
+| `/dev/nvme0n1p3` | **4G swap**（UUID `70399830-...`） |
+| `/dev/nvme0n1p4` | incus の `default` 354G btrfs（UUID `4121b09e-...`） |
+| `/dev/sda1` | `/boot` 512M vfat（UUID `8280-0A6A`） |
+| `/dev/sda2` | 旧 NixOS 150G（UUID `d325e226-...`、フォールバック） |
+| `/dev/sda3` | `/mnt/kvm` 等 296.6G btrfs（UUID `a8b6d806-...`） |
+
+**注意:** `/dev/nvme0n1p3` は 980Pro3 ではなく **4G swap**。980Pro3 は `/dev/nvme1n1p3`。`/dev/nvme1n1p4` は現在存在しない。
+
 ---
 
 ## 0. 結論（要約）
@@ -44,6 +70,8 @@
 | `/dev/nvme1n1p2` | 107.3G | btrfs, `/mnt/m223`, `@`/`@home`/`@timeshift` 等 | **絶対に触らない** |
 | `/dev/nvme1n1p4` | 354G | btrfs, incus の `default` プール | 触らない |
 | `/dev/sdc2` | 111.3G | ext4, `/mnt/intel120`（バックアップ） | 参照のみ |
+
+> この表は 2026-11-30（実行前）のもの。実行後は `nvme0n1` / `nvme1n1` が入れ替わった。現在の名前は `lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,UUID,MOUNTPOINT` で確認すること。
 
 - `/dev/sda2` の使用量: **139G / 150G**（残り約 10G）。
 - `/dev/nvme0n1p2` は **429.6G で、ほぼ空**。dd の受け先として十分。
@@ -580,18 +608,23 @@ sudo reboot
 ### 9.1 マウント元
 
 ```bash
-findmnt -no SOURCE,TARGET,FSTYPE / /home /nix /nix/store /boot
+for m in / /home /nix /nix/store /boot; do
+  findmnt -no SOURCE,TARGET,FSTYPE "$m"
+done
 ```
 
 期待:
 
 ```text
-/dev/nvme0n1p2[/@]        /          btrfs
-/dev/nvme0n1p2[/@home]    /home      btrfs
-/dev/nvme0n1p2[/@nix]     /nix       btrfs
-/dev/nvme0n1p2[/@nix/store] /nix/store btrfs (ro)
+/dev/nvme1n1p2[/@]        /          btrfs
+/dev/nvme1n1p2[/@home]    /home      btrfs
+/dev/nvme1n1p2[/@nix]     /nix       btrfs
+/dev/nvme1n1p2[/@nix/store] /nix/store btrfs (ro)
 /dev/sda1                 /boot      vfat
 ```
+
+> `findmnt` は複数のマウントポイントを一度に引数で受け付けない（複数指定すると何も出力せず exit 1 になる）。必ず 1 つずつ指定する。
+> 上のデバイス名は実行後の実機のもの。実行前の計画では `nvme0n1p2` と書いていたが、再起動後に入れ替わった。名前ではなく UUID `7c955391-a52d-497f-8535-30248abe8eff` で確認すること。
 
 ### 9.2 ファイルシステム
 
@@ -629,18 +662,23 @@ sudo bootctl list
 incus list
 incus storage list
 incus profile list
-virsh list --all
+virsh -c qemu:///system list --all
+# または
+sudo virsh list --all
 ```
 
-- incus の `default` プールは `nvme1n1p4` のまま。`/var/lib/incus/storage-pools/default` のマウントを確認。
-- libvirt の VM 定義は `/var/lib/libvirt` にコピーされている。ディスク実体は `sda3` / `nvme1n1p4` 側。
+> `virsh list --all` はデフォルト URI（多くの場合 `qemu:///session`）を見るため、system 側の VM は表示されない。`-c qemu:///system` か `sudo virsh` を使う。
+
+- incus の `default` プールの source は `/mnt/lxddefault`（UUID `4121b09e-...`、実行後の実機では `/dev/nvme0n1p4`）。`/var/lib/incus/storage-pools/default` のマウントを確認。
+- incus の `tmp` プールの source は `/mnt/sda3/@incus_tmp`。
+- libvirt の VM 定義は `/var/lib/libvirt/qemu/*.xml`。VM のディスク実体は `/mnt/kvm/*.qcow2`（`sda3` の `@kvm`）。
 
 ### 9.5 アプリ・データ
 
 - Steam: `/home/chouette/storage/Steam`（`sda3`）がマウントされているか。
 - Joplin / Obsidian: `~/.config` の DB。
 - SSH: `~/.ssh` の鍵と接続。
-- go: `/home/chouette/go`（`nvme1n1p4` の bind）。
+- go: `/home/chouette/go`（`nvme0n1p4` の bind。実行後の実機）。
 - Dropbox: fuse マウント（`rclone`）が復帰しているか。
 - スワップ: `swapon --show` が空、`grep -i swap /etc/fstab` が空。
 
@@ -726,7 +764,10 @@ boot.loader.systemd-boot.configurationLimit = 5;
 ### 11.3 UUID が重複している
 
 ```bash
-sudo blkid /dev/sda2 /dev/nvme0n1p2
+# 実行後の実機: root は nvme1n1p2、nvme0n1p2 は m223（107.3G）
+sudo blkid /dev/sda2 /dev/nvme1n1p2
+# 名前ではなく UUID で確認する場合
+lsblk -o NAME,SIZE,FSTYPE,UUID,MOUNTPOINT
 ```
 
 - 同じ UUID なら、どちらかを `btrfstune` で変更する。**両方マウントしない。**
@@ -736,7 +777,8 @@ sudo blkid /dev/sda2 /dev/nvme0n1p2
 ### 11.4 dd の書き込み先を間違えた
 
 - **直ちに作業を止める。** それ以上書き込まない。
-- 誤って `nvme0n1p3` を上書きした場合、500G のデータはバックアップから復元する。
+- 誤って `nvme1n1p3`（980Pro3, 500G）を上書きした場合、500G のデータはバックアップから復元する。
+- 誤って `nvme0n1p3`（4G swap）を上書きした場合、swap が壊れる（データ領域ではないが、設定を確認する）。
 - 誤って `sda1`（ESP）を上書きした場合、Live USB から ESP を再作成し、`bootctl install` で復旧する。
 - 誤って `sda2` を上書きした場合、バックアップ（`/mnt/intel120/migrate-backup`）からの復元になる。dd の前に by-id で二重確認する。
 
@@ -768,8 +810,8 @@ sudo blkid /dev/sda2 /dev/nvme0n1p2
 | ESP が一杯 | 古い generation が多い | `df /boot`、`configurationLimit`、`nix-collect-garbage` |
 | `nixos-rebuild` が dubious ownership | root で git repo を読んでいる | `git config --global --add safe.directory ...` または `path:` flake |
 | `nixos-rebuild` がネットワークエラー | flake 入力の取得失敗 | Live USB のネットワーク確認 |
-| incus の storage がない | `nvme1n1p4` のマウント失敗 | `incus storage list`、`/var/lib/incus/storage-pools/default`、`nvme1n1p4` |
-| libvirt の VM がない | `/var/lib/libvirt` のコピー漏れ | `virsh list --all`、`/var/lib/libvirt` |
+| incus の storage がない | プールの元デバイスのマウント失敗 | `incus storage list`、`incus storage show default`、`/mnt/lxddefault`（UUID `4121...`、実行後は `nvme0n1p4`） |
+| libvirt の VM がない | デフォルト URI が session / コピー漏れ | `virsh -c qemu:///system list --all`、`/var/lib/libvirt` |
 | Steam がない | `sda3` のマウント失敗 | `findmnt /home/chouette/storage/Steam` |
 | SSH が通らない | `~/.ssh` の権限 / コピー | `ls -la ~/.ssh` |
 
@@ -788,7 +830,7 @@ sudo blkid /dev/sda2 /dev/nvme0n1p2
 - [ ] Live USB を UEFI で起動した
 - [ ] `btrfstune`, `nixos-enter`, `nixos-rebuild` がある
 - [ ] `SRC` / `DST` の by-id とサイズを確認した（150G / 429.6G）
-- [ ] `DST` が `nvme0n1p2` であり、`p1` / `p3` ではない
+- [ ] `DST` が 429.6G の Samsung 980 PRO part2（実行前は `nvme0n1p2`、実行後は `nvme1n1p2`）
 - [ ] `SRC` / `DST` が未マウント
 - [ ] ESP `sda1` の UUID が `8280-0A6A`
 - [ ] `/boot` の空きが 300M 程度ある
@@ -823,16 +865,16 @@ sudo blkid /dev/sda2 /dev/nvme0n1p2
 
 ### 13.4 起動後
 
-- [ ] `findmnt /` が `nvme0n1p2`
-- [ ] `findmnt /home` が `nvme0n1p2`
-- [ ] `findmnt /nix` が `nvme0n1p2`
+- [ ] `findmnt /` が `nvme1n1p2`（実行後。UUID `7c955391...`）
+- [ ] `findmnt /home` が `nvme1n1p2`
+- [ ] `findmnt /nix` が `nvme1n1p2`
 - [ ] `findmnt /boot` が `sda1`
 - [ ] `btrfs filesystem show /` が新 UUID / 429.6G
 - [ ] `df -h /` が約 290G Avail
 - [ ] `btrfs subvolume list /` が 7 つ
 - [ ] `systemctl --failed` に `mnt-980Pro2.mount` がない
 - [ ] `bootctl list` の default が新 generation
-- [ ] incus / libvirt が読める
+- [ ] incus / libvirt が読める（`virsh -c qemu:///system list --all`）
 - [ ] Steam / Joplin / SSH など主要アプリが動く
 - [ ] `swapon --show` が空
 - [ ] `sda2` が未マウントのまま残っている
@@ -857,9 +899,9 @@ sudo blkid /dev/sda2 /dev/nvme0n1p2
 /dev/disk/by-id/ata-KIOXIA-EXCERIA_SATA_SSD_324B81E1KFY2-part2  -> sda2
 /dev/disk/by-id/ata-KIOXIA-EXCERIA_SATA_SSD_324B81E1KFY2-part3  -> sda3
 
-/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0W519945R-part1  -> nvme0n1p1
-/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0W519945R-part2  -> nvme0n1p2
-/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0W519945R-part3  -> nvme0n1p3
+/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0W519945R-part1  -> nvme1n1p1（実行後）
+/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0W519945R-part2  -> nvme1n1p2（実行後のルート）
+/dev/disk/by-id/nvme-Samsung_SSD_980_PRO_1TB_S5GXNF0W519945R-part3  -> nvme1n1p3（実行後の 980Pro3）
 ```
 
 Live USB では `sda` / `nvme0n1` の番号が変わることがある。**必ず by-id を使う。**
@@ -883,14 +925,14 @@ Live USB では `sda` / `nvme0n1` の番号が変わることがある。**必�
 - `nvme0n1p1` は 487M の ESP。NixOS の ESP としては十分（現在の `/boot` は 207M 使用 / 512M）。
 - `sda1`（512M）を `nvme0n1p1`（487M）へ dd すると**サイズ不足**で、FAT UUID も重複する。
 - 将来 ESP を移す場合は `mkfs.vfat` + `bootctl install` で行う。今回の dd 作業には含めない。
-- `nvme0n1p2` は既に 429.6G。パーティションを広げる必要はなく、btrfs の `resize max` だけでよい。
+- `nvme0n1p2` は既に 429.6G（実行後は `nvme1n1p2`）。パーティションを広げる必要はなく、btrfs の `resize max` だけでよい。
 
 ### D. 用語
 
 - **SRC**: 移行元 `/dev/sda2`（旧 NixOS btrfs）
-- **DST**: 移行先 `/dev/nvme0n1p2`（dd 後のクローン）
+- **DST**: 移行先 `/dev/nvme0n1p2`（dd 後のクローン。実行後は `/dev/nvme1n1p2`）
 - **ESP**: EFI System Partition。今回は `/dev/sda1`（UUID `8280-0A6A`）
-- **クローン**: dd で作った `nvme0n1p2` の btrfs
+- **クローン**: dd で作った `nvme0n1p2`（実行後は `nvme1n1p2`）の btrfs
 - **旧 generation**: `sda2` の既存 NixOS。フォールバック用
 - **新 generation**: クローン上でビルドした NixOS。新 UUID を指す
 
