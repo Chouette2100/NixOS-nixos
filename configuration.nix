@@ -62,9 +62,10 @@ in
     # ./modules/message-to-discord.nix
   ];
 
-  services.journald.extraConfig = ''
-    SystemMaxUse=1G
-  '';
+  # 26.11: services.journald.extraConfig は廃止。settings.Journal で指定する。
+  services.journald.settings.Journal = {
+    SystemMaxUse = "1G";
+  };
 
   # QEMU/KVM専用設定（SPICE / QXL）
   # services.spice-vdagentd.enable = isQemu; # ==> modules/containers.nix
@@ -126,6 +127,10 @@ in
   # networking.firewall.enable = false; # test of LINE
 
   services.flatpak.enable = true;
+
+  # 26.11 から programs.fuse は opt-in になった（26.05 までは既定で有効）。
+  # rclone mount (Dropbox) と fusermount を使っているので明示的に有効化する。
+  programs.fuse.enable = true;
   programs.steam.enable = true;
 
   programs.obs-studio = {
@@ -174,7 +179,8 @@ in
     tigervnc
     librecad
     inkscape
-    gforth
+    # 26.11 の gforth は依存の swig が broken 扱いで評価できないので unstable から取る
+    pkgs-unstable.gforth
     pkgs-unstable.joplin-desktop
     obsidian
     go_1_27

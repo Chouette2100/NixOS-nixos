@@ -27,7 +27,12 @@ in
 
   services.displayManager.sddm.enable = true;
   services.displayManager.sddm.wayland.enable = false;
-  services.displayManager.defaultSession = "plasmax11";
+  # 26.11 の Plasma 6.8 は Wayland 専用になり、X11 セッション (plasmax11) は無くなった。
+  # 指定できるのは "plasma" (Wayland) / "xfce" / "sway" / "hyprland" など。
+  # X11 固定にしたい場合は Cinnamon を既定にする（下の cinnamon の行を有効化）。
+  services.displayManager.defaultSession = "plasma";
+  # services.xserver.desktopManager.cinnamon.enable = true;
+  # services.displayManager.defaultSession = "cinnamon";
   services.displayManager.sddm.settings.Users.RememberLastSession = false;
   services.desktopManager.plasma6.enable = true;
 
@@ -84,8 +89,15 @@ in
   ];
 
   environment.sessionVariables = lib.mkIf isBaremetal {
-    WLR_DRM_DEVICES = "/dev/dri/by-path/pci-0000:03:00.0-card:/dev/dri/by-path/pci-0000:00:02.0-card";
-    KWIN_DRM_DEVICES = "/dev/dri/by-path/pci-0000:03:00.0-card:/dev/dri/by-path/pci-0000:00:02.0-card";
+    # KWIN_DRM_DEVICES / WLR_DRM_DEVICES は「:」区切りのリスト。
+    # by-path の名前 (/dev/dri/by-path/pci-0000:03:00.0-card) は PCI アドレスに
+    # コロンを含むため、そのまま書くと KWin が「:」で分割してしまい
+    # "/dev/dri/by-path/pci-0000" "03" "00.0-card" ... という壊れたパスになる。
+    # → コロンを含まない /dev/dri/cardN を使う。
+    #    card0 = Radeon RX 6400 (amdgpu, 03:00.0) / card1 = Intel UHD 630 (i915, 00:02.0)
+    #    （X11 で使っているモニタは RX 6400 側なので amdgpu を先頭＝プライマリにする）
+    WLR_DRM_DEVICES = "/dev/dri/card0:/dev/dri/card1";
+    KWIN_DRM_DEVICES = "/dev/dri/card0:/dev/dri/card1";
     LIBVA_DRIVER_NAME = "iHD";
     LIBVA_DRM_DEVICE = "/dev/dri/by-path/pci-0000:00:02.0-render";
   };
