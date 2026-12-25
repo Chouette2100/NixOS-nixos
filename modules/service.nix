@@ -1,7 +1,16 @@
-# /etc/nixos/modules/service.nix
-# { config, pkgs, ... }:
-{ pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
+let
+  simpleWebServer = pkgs.buildGoModule {
+    pname = "simple-web-server";
+    version = "0.1.0";
+    src = /home/chouette/go/src/simpleWebServer;
+    vendorHash = null;
+    postInstall = ''
+      mv $out/bin/simpleWebServer $out/bin/simple-web-server
+    '';
+  };
+in
 {
 
 # MySQL
@@ -126,5 +135,26 @@ systemd.services.ssh-tunnel-LB10 = {
     RestartSec = "15s";
   };
 };
+
+
+# Simple health check web server
+systemd.services.simple-web-server = {
+  description = "Simple health check web server";
+  after = [ "network-online.target" ];
+  wants = [ "network-online.target" ];
+  wantedBy = [ "multi-user.target" ]; # マシン起動時に自動起動
+
+  serviceConfig = {
+    Type = "simple";
+    User = "chouette";
+    WorkingDirectory = "/home/chouette/go/src/simpleWebServer";
+    ExecStart = "${simpleWebServer}/bin/simple-web-server";
+    Restart = "always";
+    RestartSec = "5s";
+  };
+};
+
+# ヘルスチェック用ポートを開放
+networking.firewall.allowedTCPPorts = [ 8008 ];
 
 }

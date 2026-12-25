@@ -158,6 +158,8 @@ in
 
   # システムパッケージ
   environment.systemPackages = with pkgs; [
+    waypipe
+
     nh
     rclone
     fish
@@ -199,6 +201,9 @@ in
     pciutils # lspci
     usbutils # lsusb (ついでにあると便利)
     lsof
+    #
+    arduino-ide
+    minicom
     #   google-chrome
     terminator
     keepassxc
@@ -208,6 +213,7 @@ in
     # bottles  # Wine環境をGUIで管理するツール
     # sticky
     sticky-notes
+    xpad
     dbeaver-bin
     luanti
     # MIDI

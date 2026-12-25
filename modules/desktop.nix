@@ -49,6 +49,7 @@ in
   programs.sway = {
     enable = true;
     extraPackages = with pkgs; [
+      kdePackages.krdp
       swaylock
       swayidle
       waybar
